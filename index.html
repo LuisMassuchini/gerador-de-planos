@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Gerador de Planos de Aula com IA</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@2/css/pico.min.css" />
+</head>
+<body>
+    <main class="container">
+        <hgroup>
+            <h1>Gerador de Planos de Aula com IA 🤖</h1>
+            <h2>Preencha os campos abaixo para criar um plano de aula personalizado.</h2>
+        </hgroup>
+
+        <form id="lesson-plan-form">
+            <label for="tema_aula">Tema da Aula*</label>
+            <input type="text" id="tema_aula" name="tema_aula" placeholder="Ex: O Ciclo da Água" required>
+
+            <label for="ano_escolar">Ano Escolar*</label>
+            <input type="text" id="ano_escolar" name="ano_escolar" placeholder="Ex: Ensino Fundamental I - 3º ano" required>
+
+            <label for="duracao_aula_minutos">Duração da Aula (minutos)</label>
+            <input type="number" id="duracao_aula_minutos" name="duracao_aula_minutos" placeholder="50">
+            
+            <label for="conhecimentos_previos">Conhecimentos Prévios dos Alunos</label>
+            <textarea id="conhecimentos_previos" name="conhecimentos_previos" placeholder="Ex: Já sabem o que são estados físicos da matéria (sólido, líquido, gasoso)."></textarea>
+
+            <label for="recursos_disponiveis">Recursos Disponíveis</label>
+            <textarea id="recursos_disponiveis" name="recursos_disponiveis" placeholder="Ex: Lousa, projetor, cartolina, garrafas PET."></textarea>
+            
+            <button type="submit" id="submit-button" aria-busy="false">Gerar Plano de Aula</button>
+        </form>
+
+        <hr>
+
+        <div id="result-container" hidden>
+            <h2>Plano de Aula Gerado:</h2>
+            <article id="lesson-plan-result"></article>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <script>
+        // --- PASSO 2: CONFIGURE SUAS CREDENCIAIS AQUI ---
+        const SUPABASE_URL = 'https://uykiutrhlqqktolxazwr.supabase.co'; // Cole seu URL aqui
+        const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InV5a2l1dHJobHFxa3RvbHhhendyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjA2OTcxNDUsImV4cCI6MjA3NjI3MzE0NX0.663MdSKR0AXTs90IYOJVw0wvYwopX6R4c1QsvWGFV6Q'; // Cole sua chave anônima aqui
+        // ----------------------------------------------------
+
+        // CORREÇÃO: Renomeamos a variável para 'supabaseClient' para evitar conflito.
+        const supabaseClient = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        const form = document.getElementById('lesson-plan-form');
+        const submitButton = document.getElementById('submit-button');
+        const resultContainer = document.getElementById('result-container');
+        const lessonPlanResult = document.getElementById('lesson-plan-result');
+        
+        // Função para garantir que o usuário está logado antes de fazer a requisição.
+        const setupUser = async () => {
+             // CORREÇÃO: Usando 'supabaseClient'
+             const { data: { session } } = await supabaseClient.auth.getSession();
+             if (!session) {
+                const email = `teste-${Date.now()}@exemplo.com`;
+                const password = 'senha-de-teste';
+                alert(`Como não há um usuário logado, vamos criar e logar com um usuário de teste para continuar:\n\nEmail: ${email}\nSenha: ${password}\n\nIsso é necessário para que as políticas de segurança do banco funcionem.`);
+                
+                // Cria um novo usuário
+                // CORREÇÃO: Usando 'supabaseClient'
+                const { data: { user }, error: signUpError } = await supabaseClient.auth.signUp({ email, password });
+                if (signUpError) {
+                    if (signUpError.message.includes('User already registered')) {
+                         // CORREÇÃO: Usando 'supabaseClient'
+                         const { error: signInError } = await supabaseClient.auth.signInWithPassword({ email, password });
+                         if(signInError) throw new Error("Falha no login com usuário de teste: " + signInError.message);
+                    } else {
+                        throw new Error("Falha ao criar usuário de teste: " + signUpError.message);
+                    }
+                }
+             }
+        };
+        setupUser().catch(error => alert(error.message));
+
+
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+
+            submitButton.setAttribute('aria-busy', 'true');
+            submitButton.disabled = true;
+            resultContainer.hidden = true;
+
+            const formData = new FormData(form);
+            const userInputs = Object.fromEntries(formData.entries());
+            
+            try {
+                if (!userInputs.tema_aula || !userInputs.ano_escolar) {
+                    throw new Error("Tema da Aula e Ano Escolar são obrigatórios.");
+                }
+
+                // Invoca a Supabase Edge Function
+                // CORREÇÃO: Usando 'supabaseClient'
+                const { data, error } = await supabaseClient.functions.invoke('gerar-plano', {
+                    body: userInputs,
+                });
+
+                if (error) throw error;
+                
+                // Exibe o plano de aula gerado
+                const plan = data.plan;
+                lessonPlanResult.innerHTML = `
+                    <h3><strong>Tema:</strong> ${plan.tema_aula}</h3>
+                    <p><strong>Ano:</strong> ${plan.ano_escolar}</p>
+                    <h4>Introdução Lúdica</h4>
+                    <p>${plan.introducao_ludica.replace(/\n/g, '<br>')}</p>
+                    <h4>Objetivo de Aprendizagem (BNCC)</h4>
+                    <p>${plan.objetivo_bncc.replace(/\n/g, '<br>')}</p>
+                    <h4>Passo a Passo da Atividade</h4>
+                    <p>${plan.passo_a_passo.replace(/\n/g, '<br>')}</p>
+                    <h4>Rubrica de Avaliação</h4>
+                    <p>${plan.rubrica_avaliacao.replace(/\n/g, '<br>')}</p>
+                `;
+                resultContainer.hidden = false;
+
+            } catch (error) {
+                alert('Ocorreu um erro: ' + error.message);
+            } finally {
+                submitButton.setAttribute('aria-busy', 'false');
+                submitButton.disabled = false;
+            }
+        });
+    </script>
+</body>
+</html>
